@@ -5,12 +5,16 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 )
 
-const defaultNamespace = "tsu"
+const (
+	defaultNamespace     = "tsu"
+	exemplarTraceIDLabel = "trace_id"
+)
 
 // Config identifies the metric namespace and the service label emitted by this process.
 type Config struct {
@@ -258,12 +262,18 @@ func (r *Registry) GateConnDurationObserve(d time.Duration) {
 	r.gateConnDuration.WithLabelValues(r.cfg.Service).Observe(d.Seconds())
 }
 
-// ObserveHTTPRequest records one HTTP request outcome.
-// route should be the route template (e.g. "/users/:id"), not the actual path.
-// method is the HTTP verb. statusCode is the response status code.
-func (r *Registry) ObserveHTTPRequest(route, method string, statusCode int, d time.Duration) {
+// ObserveHTTPRequest records one HTTP request outcome and optional duration exemplar.
+func (r *Registry) ObserveHTTPRequest(route, method string, statusCode int, d time.Duration, traceID string) {
 	r.httpRequests.WithLabelValues(r.cfg.Service, route, method, StatusClass(statusCode)).Inc()
-	r.httpDuration.WithLabelValues(r.cfg.Service, route, method).Observe(d.Seconds())
+	obs := r.httpDuration.WithLabelValues(r.cfg.Service, route, method)
+	// ObserveWithExemplar panics on invalid UTF-8 or labels exceeding ExemplarMaxRunes.
+	if traceID != "" && utf8.ValidString(traceID) && len(exemplarTraceIDLabel)+utf8.RuneCountInString(traceID) <= prometheus.ExemplarMaxRunes {
+		if eo, ok := obs.(prometheus.ExemplarObserver); ok {
+			eo.ObserveWithExemplar(d.Seconds(), prometheus.Labels{exemplarTraceIDLabel: traceID})
+			return
+		}
+	}
+	obs.Observe(d.Seconds())
 }
 
 // HTTPInflightInc increments the in-flight HTTP requests gauge by 1.
