@@ -20,7 +20,7 @@ logging.Info(ctx, "started", "port", 8080)
 ```
 
 ```sh
-go get github.com/Junxin-Dongfang/tsu-kit/observability/logging@v0.1.0
+go get github.com/Junxin-Dongfang/tsu-kit/observability/logging@latest
 ```
 
 ## 设计约束
